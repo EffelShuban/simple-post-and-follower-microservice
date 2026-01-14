@@ -77,10 +77,20 @@ func getFollowing(w http.ResponseWriter, r *http.Request) {
 	var following []string
 	for rows.Next() {
 		var id string
+		// It's important to handle scan errors. Silently continuing could
+		// result in incomplete data being returned to the client.
 		if err := rows.Scan(&id); err != nil {
-			continue
+			log.Printf("Error scanning following_id: %v", err)
+			http.Error(w, "Failed to read data from database", http.StatusInternalServerError)
+			return
 		}
 		following = append(following, id)
+	}
+
+	// Always check for errors that may have occurred during iteration.
+	if err = rows.Err(); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 
 	json.NewEncoder(w).Encode(following)

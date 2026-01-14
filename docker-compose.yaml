@@ -1,4 +1,3 @@
-version: '3.8'
 services:
   # --- Post Service (MongoDB) ---
   post-service:
@@ -14,6 +13,7 @@ services:
 
   mongo:
     image: mongo:6.0
+    container_name: mongo
     ports:
       - "27017:27017"
     healthcheck:

@@ -4,6 +4,8 @@ go 1.23.0
 
 require go.mongodb.org/mongo-driver v1.17.6
 
+require github.com/robfig/cron/v3 v3.0.1
+
 require (
 	github.com/golang/snappy v0.0.4 // indirect
 	github.com/klauspost/compress v1.16.7 // indirect

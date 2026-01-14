@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/robfig/cron/v3"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -24,6 +25,7 @@ type Post struct {
 
 var client *mongo.Client
 var collection *mongo.Collection
+var lastCheckTime time.Time
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -44,12 +46,47 @@ func main() {
 	collection = client.Database("social_app").Collection("posts")
 	log.Println("Connected to MongoDB!")
 
+	lastCheckTime = time.Now()
+	c := cron.New()
+	c.AddFunc("@every 1m", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+
+		lastCheckObjectID := primitive.NewObjectIDFromTimestamp(lastCheckTime)
+
+		filter := bson.M{"_id": bson.M{"$gt": lastCheckObjectID}}
+		opts := options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}) // sort by ID ascending
+		cursor, err := collection.Find(ctx, filter, opts)
+		if err != nil {
+			log.Printf("Cron job: failed to find new posts: %v", err)
+			return
+		}
+		defer cursor.Close(ctx)
+
+		var newPosts []Post
+		if err = cursor.All(ctx, &newPosts); err != nil {
+			log.Printf("Cron job: failed to decode new posts: %v", err)
+			return
+		}
+
+		if len(newPosts) > 0 {
+			log.Printf("Found %d new posts", len(newPosts))
+			for _, post := range newPosts {
+				log.Printf("New post: ID=%s, UserID=%s, Content=%s", post.ID.Hex(), post.UserID, post.Content)
+			}
+			lastPost := newPosts[len(newPosts)-1]
+			lastCheckTime = lastPost.ID.Timestamp()
+		}
+	})
+	c.Start()
+	log.Println("Cron job scheduled to check for new posts every minute.")
+
 	http.HandleFunc("POST /posts", createPost)
 	http.HandleFunc("GET /posts/{user_id}", getPostsByUser)
 	http.HandleFunc("GET /feed/{user_id}", getFeed)
-	
+
 	log.Println("Post Service running on :8080")
-	http.ListenAndServe(":8080", nil)
+	log.Fatal(http.ListenAndServe(":8080", nil))
 }
 
 func createPost(w http.ResponseWriter, r *http.Request) {
